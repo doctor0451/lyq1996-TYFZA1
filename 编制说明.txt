@@ -1,0 +1,13 @@
+编译要求说明
+================================
+模板: https://github.com/P3TERX/Actions-OpenWrt
+源仓库: https://github.com/lyq1996/rtl9617c-openwrt
+目标机型: TYFZA1
+.config 来源: target/linux/rtl9617c/config-6.18
+
+编译前可选开关（workflow_dispatch）:
+  - 安装 plugin.txt 插件与主题（默认: 是）
+  - 编译 luci-theme-carbon 主题（默认: 是）
+  - 启用 Docker 内核支持（默认: 是）
+  - 启用 Docker 用户态软件（默认: 否）
+  - 不发布 initramfs-recovery 固件（默认: 是）
