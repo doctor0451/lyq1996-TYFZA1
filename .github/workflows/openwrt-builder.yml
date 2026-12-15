@@ -78,6 +78,7 @@ jobs:
         fetch-depth: 0
 
     # 👈 编制说明.txt 语义修正：编译前的要求文档（内容固定，不含编译结果）
+    # 注意：若 main 分支开启保护规则，直接 push 会被拒绝，建议用 PR 方式或给 bot 加 bypass 权限
     - name: Generate and Commit 编制说明.txt
       run: |
         cat > 编制说明.txt << 'EOF'
@@ -127,7 +128,7 @@ jobs:
         sudo ln -sf /usr/bin/ld.lld-18 /usr/bin/ld.lld
         sudo ln -sf /usr/bin/llvm-objcopy-18 /usr/bin/llvm-objcopy
 
-        # 安装其余依赖（列表保持你补齐后的版本，可去掉 clang / lld / llvm 避免冲突，保留也无害）
+        # 安装其余依赖（多行换行显示，已补齐 ponwrt 参考列表）
         sudo -E apt-get -qq install -y \
           ack antlr3 asciidoc autoconf automake autopoint binutils bison \
           build-essential bzip2 ccache cmake cpio curl \
@@ -141,6 +142,12 @@ jobs:
           python3-ply python3-docutils python3-pyelftools qemu-utils re2c \
           rsync scons squashfs-tools subversion swig texinfo uglifyjs \
           upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+
+        # 安装 Rust 工具链并添加 aarch64 musl 目标
+        # 解决 rtl9617c-pon-control 编译时 can't find crate for `core` 的问题
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+        source "$HOME/.cargo/env"
+        rustup target add aarch64-unknown-linux-musl
 
         sudo -E apt-get -qq autoremove --purge
         sudo -E apt-get -qq clean
