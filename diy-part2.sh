@@ -37,7 +37,15 @@ set_config() {
 #    .config 由 make defconfig 从默认配置展开，此处补齐 target/device
 # ============================================================
 echo "选中 rtl9617c 目标平台与 TYFZA1 2.5G 设备..."
+
+# 先关闭所有已选中的 DEVICE，避免 pt1500_h10 等残留 =y 导致 defconfig 回退
+sed -i -E 's/^(CONFIG_TARGET_rtl9617c_DEVICE_[^=]+)=y/# \1 is not set/' .config
+
+# 开启 target 与 multi profile，确保 DEVICE_ 符号被 Kconfig 识别
 set_config CONFIG_TARGET_rtl9617c y
+set_config CONFIG_TARGET_MULTI_PROFILE y
+
+# 唯一选中 tianyi_tyfza1_2p5g（含 PACKAGES 行）
 set_config CONFIG_TARGET_rtl9617c_DEVICE_tianyi_tyfza1_2p5g y
 set_config CONFIG_TARGET_rtl9617c_DEVICE_PACKAGES_tianyi_tyfza1_2p5g ""
 
