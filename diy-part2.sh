@@ -7,17 +7,17 @@
 # 当前工作目录：ponwrt/
 
 # ============================================================
-# 1. 修改默认后台管理 IP（如需修改，取消注释）
+# 1. 修改默认后台管理 IP（如需修改，取消下面一行注释并改成你要的 IP）
 # ============================================================
 # sed -i 's/192.168.1.1/192.168.10.1/g' package/base-files/files/bin/config_generate
 
 # ============================================================
-# 2. 修改固件主机名（如需修改，取消注释）
+# 2. 修改固件主机名（如需修改，取消注释并改成你的设备名称）
 # ============================================================
 # sed -i 's/OpenWrt/TYFZA1/g' package/base-files/files/bin/config_generate
 
 # ============================================================
-# 辅助函数 set_config
+# 第 6、7、8、9、10、11 段共用：辅助函数 set_config
 # 兼容三种情况：已存在、已注释、不存在
 # ============================================================
 set_config() {
@@ -33,7 +33,29 @@ set_config() {
 }
 
 # ============================================================
-# 3. 启用 plugin.txt 中的插件与主题（默认启用）
+# 0. 选中目标平台与设备（方案 A：config-6.18 为内核片段，不充当 .config）
+#    .config 由 make defconfig 从默认配置展开，此处补齐 target/device
+# ============================================================
+echo "选中 rtl9617c 目标平台与 TYFZA1 2.5G 设备..."
+set_config CONFIG_TARGET_rtl9617c y
+set_config CONFIG_TARGET_rtl9617c_DEVICE_tianyi_tyfza1_2p5g y
+set_config CONFIG_TARGET_rtl9617c_DEVICE_PACKAGES_tianyi_tyfza1_2p5g ""
+
+# 兜底：若 defconfig 尚未生成对应行，追加到 .config 末尾
+grep -q "^CONFIG_TARGET_rtl9617c=" .config || echo "CONFIG_TARGET_rtl9617c=y" >> .config
+grep -q "^CONFIG_TARGET_rtl9617c_DEVICE_tianyi_tyfza1_2p5g=" .config || echo "CONFIG_TARGET_rtl9617c_DEVICE_tianyi_tyfza1_2p5g=y" >> .config
+
+# ============================================================
+# 已按"编译说明"移除以下段落：
+#   - 原第 3 段：an7581 机型白名单（目标改为 rtl9617c TYFZA1）
+#   - 原第 4 段：luci-app-airoha-npu / luci-app-traffic / vnstat2 选中
+#   - 原第 5 段：自定义 APK 集成（files/etc/apk/custom-packages 与 uci-defaults 脚本）
+#   - 原第 6 段：iStore 商店
+#   - 原第 10 段：U盘驱动 + Samba4
+# ============================================================
+
+# ============================================================
+# 7. 启用 plugin.txt 中的插件与主题（云编译时可选，默认启用）
 #    分三类："luci插件：" / "插件：" / "主题："
 # ============================================================
 if [ "${PLUGINS_ENABLED:-true}" = "true" ]; then
@@ -79,14 +101,14 @@ if [ "${PLUGINS_ENABLED:-true}" = "true" ]; then
         done < "$GITHUB_WORKSPACE/plugin.txt"
         echo "插件与主题配置完成。"
     else
-        echo "未找到 plugin.txt，跳过第 3 段。"
+        echo "未找到 plugin.txt，跳过第 7 段。"
     fi
 else
-    echo "插件与主题支持未启用（PLUGINS_ENABLED=${PLUGINS_ENABLED:-true}），跳过第 3 段。"
+    echo "插件与主题支持未启用（PLUGINS_ENABLED=${PLUGINS_ENABLED:-true}），跳过第 7 段。"
 fi
 
 # ============================================================
-# 4. 启用 Docker 内核支持（默认启用）
+# 8. 启用 Docker 内核支持（云编译时可选，默认启用）
 # ============================================================
 if [ "${DOCKER_KERNEL_ENABLED:-true}" = "true" ]; then
     echo "Docker 内核支持已启用，开始配置..."
@@ -119,11 +141,11 @@ if [ "${DOCKER_KERNEL_ENABLED:-true}" = "true" ]; then
     done
     echo "Docker 内核支持配置完成。"
 else
-    echo "Docker 内核支持未启用（DOCKER_KERNEL_ENABLED=${DOCKER_KERNEL_ENABLED:-true}），跳过第 4 段。"
+    echo "Docker 内核支持未启用（DOCKER_KERNEL_ENABLED=${DOCKER_KERNEL_ENABLED:-true}），跳过第 8 段。"
 fi
 
 # ============================================================
-# 5. 启用 Docker 用户态软件（默认关闭）
+# 9. 启用 Docker 用户态软件（云编译时可选，默认关闭）
 # ============================================================
 if [ "${DOCKER_APPS_ENABLED:-false}" = "true" ]; then
     echo "Docker 用户态软件已启用，开始配置..."
@@ -138,19 +160,20 @@ if [ "${DOCKER_APPS_ENABLED:-false}" = "true" ]; then
     done
     echo "Docker 用户态软件配置完成。"
 else
-    echo "Docker 用户态软件未启用（DOCKER_APPS_ENABLED=${DOCKER_APPS_ENABLED:-false}），跳过第 5 段。"
+    echo "Docker 用户态软件未启用（DOCKER_APPS_ENABLED=${DOCKER_APPS_ENABLED:-false}），跳过第 9 段。"
 fi
 
 # ============================================================
-# 6. 启用 luci-theme-carbon 主题（默认启用）
-#    与 plugin.txt 的 "主题：" 段可能重复，set_config 幂等无害
+# 11. 启用 luci-theme-carbon 主题（云编译时可选，默认启用）
+#     是否执行由 workflow_dispatch 的 enable_carbon_theme 开关控制
+#     对应环境变量：CARBON_THEME_ENABLED = true / false
 # ============================================================
 if [ "${CARBON_THEME_ENABLED:-true}" = "true" ]; then
     echo "luci-theme-carbon 主题已启用，开始配置..."
     set_config CONFIG_PACKAGE_luci-theme-carbon y
     echo "luci-theme-carbon 配置完成。"
 else
-    echo "luci-theme-carbon 未启用（CARBON_THEME_ENABLED=${CARBON_THEME_ENABLED:-true}），跳过第 6 段。"
+    echo "luci-theme-carbon 未启用（CARBON_THEME_ENABLED=${CARBON_THEME_ENABLED:-true}），跳过第 11 段。"
 fi
 
-echo "diy-part2.sh done: plugin.txt 插件/主题、Docker 内核、Docker 用户态软件、Carbon 主题均已按开关配置。"
+echo "diy-part2.sh done: 已选中 rtl9617c / tianyi_tyfza1_2p5g；plugin.txt 插件/主题、Docker 内核/用户态软件、Carbon 主题按开关配置。"
