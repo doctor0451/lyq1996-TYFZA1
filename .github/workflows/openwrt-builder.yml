@@ -108,19 +108,40 @@ jobs:
         sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
         sudo docker image prune --all --force
         sudo -E apt-get -qq update
+
+        # ============================================================
+        # 添加 LLVM 官方源并安装 clang-18 / lld-18 / llvm-18
+        # 原因：Ubuntu 22.04 默认 clang-14 编译 rtl9617c-pe-offload 固件时崩溃
+        # ============================================================
+        wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+        echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-18 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+        sudo -E apt-get -qq update
+        sudo -E apt-get -qq install -y clang-18 lld-18 llvm-18
+
+        # 让系统默认的 clang / ld.lld / llvm-objcopy 指向 18 版本
+        sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-18 100
+        sudo update-alternatives --install /usr/bin/ld.lld ld.lld /usr/bin/ld.lld-18 100
+        sudo update-alternatives --install /usr/bin/llvm-objcopy llvm-objcopy /usr/bin/llvm-objcopy-18 100
+        # 兜底：直接软链，确保 PATH 中优先取到 18 版本
+        sudo ln -sf /usr/bin/clang-18 /usr/bin/clang
+        sudo ln -sf /usr/bin/ld.lld-18 /usr/bin/ld.lld
+        sudo ln -sf /usr/bin/llvm-objcopy-18 /usr/bin/llvm-objcopy
+
+        # 安装其余依赖（列表保持你补齐后的版本，可去掉 clang / lld / llvm 避免冲突，保留也无害）
         sudo -E apt-get -qq install -y \
           ack antlr3 asciidoc autoconf automake autopoint binutils bison \
-          build-essential bzip2 ccache clang cmake cpio curl \
+          build-essential bzip2 ccache cmake cpio curl \
           device-tree-compiler ecj fastjar flex gawk gettext \
           gcc-multilib g++-multilib git gnutls-dev gperf haveged \
           help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
           libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev \
           libncurses-dev libpython3-dev libreadline-dev libssl-dev \
-          libtool libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp nano \
+          libtool libyaml-dev libz-dev lrzsz mkisofs msmtp nano \
           ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip \
           python3-ply python3-docutils python3-pyelftools qemu-utils re2c \
           rsync scons squashfs-tools subversion swig texinfo uglifyjs \
-          upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd        
+          upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+
         sudo -E apt-get -qq autoremove --purge
         sudo -E apt-get -qq clean
         sudo timedatectl set-timezone "$TZ"
