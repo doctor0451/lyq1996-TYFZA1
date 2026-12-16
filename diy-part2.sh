@@ -57,6 +57,23 @@ grep -q "^CONFIG_TARGET_rtl9617c=" .config || echo "CONFIG_TARGET_rtl9617c=y" >>
 grep -q "^CONFIG_TARGET_rtl9617c_DEVICE_tianyi_tyfza1_2p5g=" .config || echo "CONFIG_TARGET_rtl9617c_DEVICE_tianyi_tyfza1_2p5g=y" >> .config
 
 # ============================================================
+# 0.1 确保 base-files 被选中 + 使用 apk 包管理器
+#     原因：日志报 cat: staging_dir/.../base-files.version: No such file
+#     源码 package/base-files/Makefile 里 base-files.version 只在
+#     CONFIG_USE_APK 分支写入；若 base-files 未选或 USE_APK 未开，
+#     版本文件不会生成，导致 package/install 阶段报 'base-files=' 错误
+# ============================================================
+echo "确保 base-files 与 CONFIG_USE_APK 已开启..."
+set_config CONFIG_PACKAGE_base-files y
+set_config CONFIG_USE_APK y
+grep -q "^CONFIG_PACKAGE_base-files=" .config || echo "CONFIG_PACKAGE_base-files=y" >> .config
+grep -q "^CONFIG_USE_APK=" .config || echo "CONFIG_USE_APK=y" >> .config
+
+# 调试输出：make defconfig 之前确认关键配置
+echo "--- 验证 target/device 与 base-files/apk ---"
+grep -E "CONFIG_TARGET_rtl9617c=|CONFIG_TARGET_MULTI_PROFILE=|CONFIG_TARGET_rtl9617c_DEVICE_tianyi_tyfza1_2p5g=|CONFIG_PACKAGE_base-files=|CONFIG_USE_APK=" .config || true
+
+# ============================================================
 # 已按"编译说明"移除以下段落：
 #   - 原第 3 段：an7581 机型白名单（目标改为 rtl9617c TYFZA1）
 #   - 原第 4 段：luci-app-airoha-npu / luci-app-traffic / vnstat2 选中
@@ -187,29 +204,4 @@ else
     echo "luci-theme-carbon 未启用（CARBON_THEME_ENABLED=${CARBON_THEME_ENABLED:-true}），跳过第 11 段。"
 fi
 
-# ============================================================
-# 12. 修复 apk base-files.version 读写路径不一致问题
-#     上游 commit a4e92f0484：将 version 文件从 TMP_DIR 迁移到 STAGING_DIR
-#     参考：https://github.com/openwrt/openwrt/pull/21803
-# ============================================================
-echo "修复 apk version 文件读写路径..."
-
-# 读取端（package/Makefile）：TMP_DIR → STAGING_DIR
-sed -i 's|TMP_DIR)/base-files\.version|STAGING_DIR)/base-files.version|g' package/Makefile 2>/dev/null || true
-sed -i 's|TMP_DIR)/libc\.version|STAGING_DIR)/libc.version|g' package/Makefile 2>/dev/null || true
-sed -i 's|TMP_DIR)/kernel\.version|STAGING_DIR)/kernel.version|g' package/Makefile 2>/dev/null || true
-
-# 写入端（base-files/Makefile）：TMP_DIR → STAGING_DIR
-sed -i 's|TMP_DIR)/base-files\.version|STAGING_DIR)/base-files.version|g' package/base-files/Makefile 2>/dev/null || true
-sed -i 's|TMP_DIR)/libc\.version|STAGING_DIR)/libc.version|g' package/base-files/Makefile 2>/dev/null || true
-
-# 读取端（kernel/linux/Makefile）：TMP_DIR → STAGING_DIR
-sed -i 's|TMP_DIR)/base-files\.version|STAGING_DIR)/base-files.version|g' package/kernel/linux/Makefile 2>/dev/null || true
-
-# 验证：打印所有 .version 引用，确认读写两端都指向 STAGING_DIR
-echo "--- 验证 base-files.version ---"
-grep -n "base-files\.version" package/Makefile package/base-files/Makefile package/kernel/linux/Makefile 2>/dev/null || echo "未找到"
-echo "--- 验证 libc.version ---"
-grep -n "libc\.version" package/Makefile package/base-files/Makefile 2>/dev/null || echo "未找到"
-echo "--- 验证 kernel.version ---"
-grep -n "kernel\.version" package/Makefile 2>/dev/null || echo "未找到"
+echo "diy-part2.sh done: 已选中 rtl9617c / tianyi_tyfza1_2p5g；已确保 base-files 与 CONFIG_USE_APK；plugin.txt 插件/主题、Docker 内核/用户态软件、Carbon 主题按开关配置。"
