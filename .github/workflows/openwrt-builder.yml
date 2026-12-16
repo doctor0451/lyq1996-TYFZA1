@@ -201,7 +201,7 @@ jobs:
           PREFIX="${PREFIX}_docker_apps"
         fi
         echo "FIRMWARE_PREFIX=${PREFIX}" >> $GITHUB_ENV
-        grep "DEVICE_.*=y\|TARGET_MULTI_PROFILE" ponwrt/.config
+        grep "DEVICE_.*=y\|TARGET_MULTI_PROFILE" .config
 
     - name: Download package
       id: package
