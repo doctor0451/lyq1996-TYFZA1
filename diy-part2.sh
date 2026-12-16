@@ -38,6 +38,9 @@ set_config() {
 # ============================================================
 echo "选中 rtl9617c 目标平台与 TYFZA1 2.5G 设备..."
 
+# 确保 .config 存在，避免后续 sed/grep 因文件缺失报错
+[ -f .config ] || touch .config
+
 # 先关闭所有已选中的 DEVICE，避免 pt1500_h10 等残留 =y 导致 defconfig 回退
 sed -i -E 's/^(CONFIG_TARGET_rtl9617c_DEVICE_[^=]+)=y/# \1 is not set/' .config
 
