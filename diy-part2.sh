@@ -189,17 +189,27 @@ fi
 
 # ============================================================
 # 12. 修复上游 apk base-files.version 缺失问题
-#     现象：package/install 阶段报 'base-files=' is not a valid world dependency
-#     原因：version 文件写在 TMP_DIR，云编译 tmp 被清空后 package/Makefile 读不到
-#     方案：将 base-files / libc / kernel 的 .version 读写路径改为 STAGING_DIR
+#     上游 commit a4e92f0484：将 version 文件从 TMP_DIR 移到 STAGING_DIR
+#     参考：https://github.com/openwrt/openwrt/pull/21803
 # ============================================================
 echo "应用 apk base-files.version 路径修复补丁..."
-sed -i 's|\$(TMP_DIR)/base-files.version|\$(STAGING_DIR)/base-files.version|g' package/Makefile 2>/dev/null || true
-sed -i 's|\$(TMP_DIR)/libc.version|\$(STAGING_DIR)/libc.version|g' package/Makefile 2>/dev/null || true
-sed -i 's|\$(TMP_DIR)/kernel.version|\$(STAGING_DIR)/kernel.version|g' package/Makefile 2>/dev/null || true
-sed -i 's|\$(TMP_DIR)/base-files.version|\$(STAGING_DIR)/base-files.version|g' package/base-files/Makefile 2>/dev/null || true
-sed -i 's|\$(TMP_DIR)/libc.version|\$(STAGING_DIR)/libc.version|g' package/libs/toolchain/Makefile 2>/dev/null || true
-sed -i 's|\$(TMP_DIR)/kernel.version|\$(STAGING_DIR)/kernel.version|g' package/kernel/linux/Makefile 2>/dev/null || true
-echo "apk version 路径修复完成。"
 
-echo "diy-part2.sh done: 已选中 rtl9617c / tianyi_tyfza1_2p5g；plugin.txt 插件/主题、Docker 内核/用户态软件、Carbon 主题按开关配置；已应用 apk version 路径修复。"
+# 用更宽松的匹配：只要行里出现 TMP_DIR 和对应 .version 文件名就替换
+sed -i 's|TMP_DIR)/base-files\.version|STAGING_DIR)/base-files.version|g' package/Makefile 2>/dev/null || true
+sed -i 's|TMP_DIR)/libc\.version|STAGING_DIR)/libc.version|g' package/Makefile 2>/dev/null || true
+sed -i 's|TMP_DIR)/kernel\.version|STAGING_DIR)/kernel.version|g' package/Makefile 2>/dev/null || true
+
+sed -i 's|TMP_DIR)/base-files\.version|STAGING_DIR)/base-files.version|g' package/base-files/Makefile 2>/dev/null || true
+sed -i 's|TMP_DIR)/kernel\.version|STAGING_DIR)/kernel.version|g' package/base-files/Makefile 2>/dev/null || true
+
+sed -i 's|TMP_DIR)/libc\.version|STAGING_DIR)/libc.version|g' package/libs/toolchain/Makefile 2>/dev/null || true
+
+# 验证补丁是否命中（在日志里打印结果，方便排查）
+echo "--- 验证 base-files.version 路径 ---"
+grep -n "base-files.version" package/Makefile package/base-files/Makefile 2>/dev/null || echo "未找到 base-files.version 引用"
+echo "--- 验证 libc.version 路径 ---"
+grep -n "libc.version" package/Makefile package/libs/toolchain/Makefile 2>/dev/null || echo "未找到 libc.version 引用"
+echo "--- 验证 kernel.version 路径 ---"
+grep -n "kernel.version" package/Makefile package/base-files/Makefile 2>/dev/null || echo "未找到 kernel.version 引用"
+
+echo "apk version 路径修复完成。"
