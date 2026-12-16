@@ -190,7 +190,7 @@ fi
 # ============================================================
 # 12. 修复 apk base-files.version 读写路径不一致问题
 #     上游 commit a4e92f0484：将 version 文件从 TMP_DIR 迁移到 STAGING_DIR
-#     当前症状：读取端已指向 STAGING_DIR，写入端仍在 TMP_DIR
+#     参考：https://github.com/openwrt/openwrt/pull/21803
 # ============================================================
 echo "修复 apk version 文件读写路径..."
 
@@ -201,15 +201,15 @@ sed -i 's|TMP_DIR)/kernel\.version|STAGING_DIR)/kernel.version|g' package/Makefi
 
 # 写入端（base-files/Makefile）：TMP_DIR → STAGING_DIR
 sed -i 's|TMP_DIR)/base-files\.version|STAGING_DIR)/base-files.version|g' package/base-files/Makefile 2>/dev/null || true
-sed -i 's|TMP_DIR)/kernel\.version|STAGING_DIR)/kernel.version|g' package/base-files/Makefile 2>/dev/null || true
+sed -i 's|TMP_DIR)/libc\.version|STAGING_DIR)/libc.version|g' package/base-files/Makefile 2>/dev/null || true
 
-# 写入端（toolchain/Makefile）：TMP_DIR → STAGING_DIR
-sed -i 's|TMP_DIR)/libc\.version|STAGING_DIR)/libc.version|g' package/libs/toolchain/Makefile 2>/dev/null || true
+# 读取端（kernel/linux/Makefile）：TMP_DIR → STAGING_DIR
+sed -i 's|TMP_DIR)/base-files\.version|STAGING_DIR)/base-files.version|g' package/kernel/linux/Makefile 2>/dev/null || true
 
 # 验证：打印所有 .version 引用，确认读写两端都指向 STAGING_DIR
 echo "--- 验证 base-files.version ---"
-grep -n "base-files\.version" package/Makefile package/base-files/Makefile 2>/dev/null || echo "未找到"
+grep -n "base-files\.version" package/Makefile package/base-files/Makefile package/kernel/linux/Makefile 2>/dev/null || echo "未找到"
 echo "--- 验证 libc.version ---"
-grep -n "libc\.version" package/Makefile package/libs/toolchain/Makefile 2>/dev/null || echo "未找到"
+grep -n "libc\.version" package/Makefile package/base-files/Makefile 2>/dev/null || echo "未找到"
 echo "--- 验证 kernel.version ---"
-grep -n "kernel\.version" package/Makefile package/base-files/Makefile 2>/dev/null || echo "未找到"
+grep -n "kernel\.version" package/Makefile 2>/dev/null || echo "未找到"
