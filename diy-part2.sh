@@ -188,28 +188,25 @@ else
 fi
 
 # ============================================================
-# 12. 修复上游 apk base-files.version 缺失问题
-#     上游 commit a4e92f0484：将 version 文件从 TMP_DIR 移到 STAGING_DIR
-#     参考：https://github.com/openwrt/openwrt/pull/21803
+# 12. 修复 apk base-files.version 读写路径不一致问题
+#     上游 commit a4e92f0484：将 version 文件从 TMP_DIR 迁移到 STAGING_DIR
+#     当前症状：package/Makefile 从 STAGING_DIR 读，base-files/Makefile 仍往 TMP_DIR 写
 # ============================================================
-echo "应用 apk base-files.version 路径修复补丁..."
+echo "修复 base-files.version 写入路径..."
 
-# 用更宽松的匹配：只要行里出现 TMP_DIR 和对应 .version 文件名就替换
-sed -i 's|TMP_DIR)/base-files\.version|STAGING_DIR)/base-files.version|g' package/Makefile 2>/dev/null || true
-sed -i 's|TMP_DIR)/libc\.version|STAGING_DIR)/libc.version|g' package/Makefile 2>/dev/null || true
-sed -i 's|TMP_DIR)/kernel\.version|STAGING_DIR)/kernel.version|g' package/Makefile 2>/dev/null || true
+# base-files：写入路径从 TMP_DIR 改为 STAGING_DIR
+sed -i 's|>$(TMP_DIR)/base-files\.version|>$(STAGING_DIR)/base-files.version|g' package/base-files/Makefile 2>/dev/null || true
 
-sed -i 's|TMP_DIR)/base-files\.version|STAGING_DIR)/base-files.version|g' package/base-files/Makefile 2>/dev/null || true
-sed -i 's|TMP_DIR)/kernel\.version|STAGING_DIR)/kernel.version|g' package/base-files/Makefile 2>/dev/null || true
+# libc：写入路径从 TMP_DIR 改为 STAGING_DIR（toolchain/Makefile）
+sed -i 's|>$(TMP_DIR)/libc\.version|>$(STAGING_DIR)/libc.version|g' package/libs/toolchain/Makefile 2>/dev/null || true
 
-sed -i 's|TMP_DIR)/libc\.version|STAGING_DIR)/libc.version|g' package/libs/toolchain/Makefile 2>/dev/null || true
+# kernel：写入路径从 TMP_DIR 改为 STAGING_DIR（base-files/Makefile 里也有 kernel.version 的写入）
+sed -i 's|>$(TMP_DIR)/kernel\.version|>$(STAGING_DIR)/kernel.version|g' package/base-files/Makefile 2>/dev/null || true
 
-# 验证补丁是否命中（在日志里打印结果，方便排查）
-echo "--- 验证 base-files.version 路径 ---"
-grep -n "base-files.version" package/Makefile package/base-files/Makefile 2>/dev/null || echo "未找到 base-files.version 引用"
-echo "--- 验证 libc.version 路径 ---"
-grep -n "libc.version" package/Makefile package/libs/toolchain/Makefile 2>/dev/null || echo "未找到 libc.version 引用"
-echo "--- 验证 kernel.version 路径 ---"
-grep -n "kernel.version" package/Makefile package/base-files/Makefile 2>/dev/null || echo "未找到 kernel.version 引用"
-
-echo "apk version 路径修复完成。"
+# 验证：打印写入行，确认已改到 STAGING_DIR
+echo "--- 验证 base-files.version 写入路径 ---"
+grep -n "base-files\.version" package/base-files/Makefile 2>/dev/null || echo "未找到"
+echo "--- 验证 libc.version 写入路径 ---"
+grep -n "libc\.version" package/libs/toolchain/Makefile 2>/dev/null || echo "未找到"
+echo "--- 验证 kernel.version 写入路径 ---"
+grep -n "kernel\.version" package/base-files/Makefile 2>/dev/null || echo "未找到"
