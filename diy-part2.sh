@@ -69,6 +69,8 @@ set_config CONFIG_JSON_ADD_IMAGE_INFO y
 set_config CONFIG_USE_APK y
 grep -q "^CONFIG_PACKAGE_base-files=" .config || echo "CONFIG_PACKAGE_base-files=y" >> .config
 grep -q "^CONFIG_USE_APK=" .config || echo "CONFIG_USE_APK=y" >> .config
+# 确保生成 profiles.json 元数据
+set_config CONFIG_JSON_OVERVIEW_IMAGE_INFO y
 
 # 调试输出：make defconfig 之前确认关键配置
 echo "--- 验证 target/device 与 base-files/apk ---"
