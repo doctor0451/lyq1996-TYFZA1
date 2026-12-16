@@ -187,4 +187,19 @@ else
     echo "luci-theme-carbon 未启用（CARBON_THEME_ENABLED=${CARBON_THEME_ENABLED:-true}），跳过第 11 段。"
 fi
 
-echo "diy-part2.sh done: 已选中 rtl9617c / tianyi_tyfza1_2p5g；plugin.txt 插件/主题、Docker 内核/用户态软件、Carbon 主题按开关配置。"
+# ============================================================
+# 12. 修复上游 apk base-files.version 缺失问题
+#     现象：package/install 阶段报 'base-files=' is not a valid world dependency
+#     原因：version 文件写在 TMP_DIR，云编译 tmp 被清空后 package/Makefile 读不到
+#     方案：将 base-files / libc / kernel 的 .version 读写路径改为 STAGING_DIR
+# ============================================================
+echo "应用 apk base-files.version 路径修复补丁..."
+sed -i 's|\$(TMP_DIR)/base-files.version|\$(STAGING_DIR)/base-files.version|g' package/Makefile 2>/dev/null || true
+sed -i 's|\$(TMP_DIR)/libc.version|\$(STAGING_DIR)/libc.version|g' package/Makefile 2>/dev/null || true
+sed -i 's|\$(TMP_DIR)/kernel.version|\$(STAGING_DIR)/kernel.version|g' package/Makefile 2>/dev/null || true
+sed -i 's|\$(TMP_DIR)/base-files.version|\$(STAGING_DIR)/base-files.version|g' package/base-files/Makefile 2>/dev/null || true
+sed -i 's|\$(TMP_DIR)/libc.version|\$(STAGING_DIR)/libc.version|g' package/libs/toolchain/Makefile 2>/dev/null || true
+sed -i 's|\$(TMP_DIR)/kernel.version|\$(STAGING_DIR)/kernel.version|g' package/kernel/linux/Makefile 2>/dev/null || true
+echo "apk version 路径修复完成。"
+
+echo "diy-part2.sh done: 已选中 rtl9617c / tianyi_tyfza1_2p5g；plugin.txt 插件/主题、Docker 内核/用户态软件、Carbon 主题按开关配置；已应用 apk version 路径修复。"
