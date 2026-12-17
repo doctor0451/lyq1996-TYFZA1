@@ -201,13 +201,13 @@ jobs:
           PREFIX="${PREFIX}_docker_apps"
         fi
         echo "FIRMWARE_PREFIX=${PREFIX}" >> $GITHUB_ENV
-        grep "DEVICE_.*=y\|TARGET_MULTI_PROFILE" .config
 
     - name: Download package
       id: package
       run: |
         cd ponwrt
         make defconfig
+        ./scripts/config --disable JSON_OVERVIEW_IMAGE_INFO
         make download -j$(nproc)
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
