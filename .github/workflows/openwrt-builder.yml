@@ -227,13 +227,22 @@ jobs:
         }
         grep -E "^CONFIG_TARGET" .config || true
 
-        # 5. 禁用 profiles.json 汇总，避免空 json_info_files 导致报错
+        # 5. 显式确保 TYFZA1 的 Wi-Fi 驱动 (rtw89) 被选中
+        #    防止 mac80211 打包时报 rtw89_core.ko is missing
+        grep -q "^CONFIG_PACKAGE_kmod-rtw89=" .config || echo "CONFIG_PACKAGE_kmod-rtw89=y" >> .config
+        grep -q "^CONFIG_PACKAGE_kmod-rtw89-pci=" .config || echo "CONFIG_PACKAGE_kmod-rtw89-pci=y" >> .config
+        grep -q "^CONFIG_PACKAGE_kmod-rtw89-8852ce=" .config || echo "CONFIG_PACKAGE_kmod-rtw89-8852ce=y" >> .config
+        grep -q "^CONFIG_PACKAGE_kmod-rtw89-8192xbe=" .config || echo "CONFIG_PACKAGE_kmod-rtw89-8192xbe=y" >> .config
+        grep -q "^CONFIG_PACKAGE_kmod-rtw89-8852be=" .config || echo "CONFIG_PACKAGE_kmod-rtw89-8852be=y" >> .config
+        make defconfig </dev/null || true
+
+        # 6. 禁用 profiles.json 汇总，避免空 json_info_files 导致报错
         sed -i '/CONFIG_JSON_OVERVIEW_IMAGE_INFO/d' .config
 
-        # 6. 补上内核 syncconfig 可能询问的 (NEW) 符号，防止非交互环境报错
+        # 7. 补上内核 syncconfig 可能询问的 (NEW) 符号，防止非交互环境报错
         grep -q "^CONFIG_RTC_DRV_RTD119X=" .config || echo "# CONFIG_RTC_DRV_RTD119X is not set" >> .config
 
-        # 7. 下载源码包
+        # 8. 下载源码包
         make download -j$(nproc)
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
@@ -252,7 +261,10 @@ jobs:
         cd ponwrt
         echo -e "$(nproc) thread compile"
 
-        # 先在内核源码目录下非交互式收敛配置，处理内核 Kconfig 的 (NEW) 选项
+        # 清理 mac80211 编译缓存，防止旧的/不完整的 rtw89 编译产物导致打包失败
+        rm -rf /workdir/ponwrt/build_dir/target-aarch64_cortex-a53_musl/linux-rtl9617c_generic/mac80211-regular
+
+        # 在内核源码目录下非交互式收敛配置，处理内核 Kconfig 的 (NEW) 选项
         KERNEL_DIR=$(find /workdir/ponwrt/build_dir -maxdepth 3 -type d -name "linux-6.18.*" | head -1)
         if [ -n "$KERNEL_DIR" ]; then
           echo "在内核目录执行 olddefconfig: $KERNEL_DIR"
