@@ -168,20 +168,4 @@ else
     echo "luci-theme-carbon 未启用（CARBON_THEME_ENABLED=${CARBON_THEME_ENABLED:-true}），跳过第 11 段。"
 fi
 
-# ============================================================
-# 12. 补上内核 syncconfig 询问的缺失符号
-#     Realtek RTD129x RTC (RTC_DRV_RTD119X) 在 CI 非交互环境下
-#     会被 Kconfig 当作 (NEW) 询问，导致 syncconfig 失败。
-#     写入内核配置片段，确保合并后有明确值。
-# ============================================================
-echo "补上内核缺失符号 CONFIG_RTC_DRV_RTD119X..."
-if [ -f target/linux/rtl9617c/config-6.18 ]; then
-    grep -q "CONFIG_RTC_DRV_RTD119X" target/linux/rtl9617c/config-6.18 || \
-        echo "# CONFIG_RTC_DRV_RTD119X is not set" >> target/linux/rtl9617c/config-6.18
-fi
-if [ -f target/linux/generic/config-6.18 ]; then
-    grep -q "CONFIG_RTC_DRV_RTD119X" target/linux/generic/config-6.18 || \
-        echo "# CONFIG_RTC_DRV_RTD119X is not set" >> target/linux/generic/config-6.18
-fi
-
-echo "diy-part2.sh done: 插件/主题、Docker 内核/用户态软件、Carbon 主题按开关配置；target/device 切换交由 workflow 完成。"
+# =
