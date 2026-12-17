@@ -205,19 +205,26 @@ jobs:
       id: package
       run: |
         cd ponwrt
-        # 1. 先让 OpenWrt Kconfig 完整展开出默认 .config
+
+        # 1. 先让 OpenWrt Kconfig 展开出默认 .config
         make defconfig </dev/null || true
 
-        # 2. 清理所有已选中的 target 并切换到 rtl9617c / tianyi_tyfza1_2p5g
-        sed -i -E '/^CONFIG_TARGET_/d' .config
+        # 2. 精确切换到 rtl9617c / generic / tianyi_tyfza1_2p5g
+        #    注意：subtarget 为小写 generic，设备符号必须带 _generic_
+        sed -i '/^CONFIG_TARGET_/d' .config
         echo "CONFIG_TARGET_rtl9617c=y" >> .config
-        echo "CONFIG_TARGET_rtl9617c_DEVICE_tianyi_tyfza1_2p5g=y" >> .config
+        echo "CONFIG_TARGET_rtl9617c_generic=y" >> .config
+        echo "CONFIG_TARGET_rtl9617c_generic_DEVICE_tianyi_tyfza1_2p5g=y" >> .config
 
         # 3. 再跑一次顶层 defconfig 让 OpenWrt 层收敛
         make defconfig </dev/null || true
 
-        # 4. 断言 target 正确
-        grep -q "^CONFIG_TARGET_rtl9617c=y" .config || { echo "ERROR: target 未锁定为 rtl9617c"; grep -E "^CONFIG_TARGET" .config || true; exit 1; }
+        # 4. 断言 target/device 正确锁定
+        grep -q "^CONFIG_TARGET_rtl9617c_generic_DEVICE_tianyi_tyfza1_2p5g=y" .config || {
+          echo "ERROR: 设备未锁定为 tianyi_tyfza1_2p5g";
+          grep -E "^CONFIG_TARGET" .config || true;
+          exit 1;
+        }
         grep -E "^CONFIG_TARGET" .config || true
 
         # 5. 禁用 profiles.json 汇总，避免空 json_info_files 导致报错
