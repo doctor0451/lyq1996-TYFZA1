@@ -1,211 +1,351 @@
-#!/bin/bash
-# https://github.com/P3TERX/Actions-OpenWrt
-# File name: diy-part2.sh
-# Description: OpenWrt DIY script part 2 (After Update feeds)
 #
-# 执行时机：workflow 中 "Load custom configuration" 步骤
-# 当前工作目录：ponwrt/
+# https://github.com/P3TERX/Actions-OpenWrt
+#
+# File: .github/workflows/openwrt-builder.yml
+# Description: Build OpenWrt using GitHub Actions
+#
+# Copyright (c) 2019-2024 P3TERX <https://p3terx.com>
+#
+# This is free software, licensed under the MIT License.
+# See /LICENSE for more information.
+#
 
-# ============================================================
-# 1. 修改默认后台管理 IP（如需修改，取消下面一行注释并改成你要的 IP）
-# ============================================================
-# sed -i 's/192.168.1.1/192.168.10.1/g' package/base-files/files/bin/config_generate
+name: PonWrt Builder
 
-# ============================================================
-# 2. 修改固件主机名（如需修改，取消注释并改成你的设备名称）
-# ============================================================
-# sed -i 's/OpenWrt/TYFZA1/g' package/base-files/files/bin/config_generate
+on:
+  repository_dispatch:
+  workflow_dispatch:
+    inputs:
+      enable_carbon_theme:
+        description: '启用 luci-theme-carbon 主题'
+        required: false
+        default: true
+        type: boolean
+      enable_plugins:
+        description: '安装 plugin.txt 中的插件和主题'
+        required: false
+        default: true
+        type: boolean
+      enable_docker_kernel:
+        description: '启用 Docker 内核支持 (Cgroups/IPvlan等)'
+        required: false
+        default: true
+        type: boolean
+      enable_docker_apps:
+        description: '启用 Docker 用户态软件 (dockerd等)'
+        required: false
+        default: false
+        type: boolean
+      disable_recovery:
+        description: '不发布 initramfs-recovery 固件'
+        required: false
+        default: true
+        type: boolean
 
-# ============================================================
-# 第 6、7、8、9、10、11 段共用：辅助函数 set_config
-# 兼容三种情况：已存在、已注释、不存在
-# ============================================================
-set_config() {
-    local key="$1"
-    local value="$2"
-    if grep -q "^${key}=" .config; then
-        sed -i "s|^${key}=.*|${key}=${value}|" .config
-    elif grep -q "^# ${key} is not set" .config; then
-        sed -i "s|^# ${key} is not set|${key}=${value}|" .config
-    else
-        echo "${key}=${value}" >> .config
-    fi
-}
+env:
+  REPO_URL: https://github.com/lyq1996/rtl9617c-openwrt.git
+  REPO_BRANCH: refactor
+  FEEDS_CONF: feeds.conf.default
+  CONFIG_FILE: ""            # 方案 A：config-6.18 为内核片段，不充当 .config；target/device 由 diy-part2.sh 补齐
+  DIY_P1_SH: diy-part1.sh
+  DIY_P2_SH: diy-part2.sh
+  UPLOAD_BIN_DIR: false
+  UPLOAD_FIRMWARE: true
+  UPLOAD_RELEASE: true
+  TZ: Asia/Shanghai
+  CARBON_THEME_ENABLED: ${{ github.event.inputs.enable_carbon_theme || 'true' }}
+  PLUGINS_ENABLED: ${{ github.event.inputs.enable_plugins || 'true' }}
+  DOCKER_KERNEL_ENABLED: ${{ github.event.inputs.enable_docker_kernel || 'true' }}
+  DOCKER_APPS_ENABLED: ${{ github.event.inputs.enable_docker_apps || 'false' }}
+  DISABLE_RECOVERY: ${{ github.event.inputs.disable_recovery || 'true' }}
+  KEEP_WORKFLOW_RUNS: 10
+  KEEP_RELEASES: 10
+  KEEP_DAYS: 20
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-# ============================================================
-# 0. 选中目标平台与设备（方案 A：config-6.18 为内核片段，不充当 .config）
-#    .config 由 make defconfig 从默认配置展开，此处补齐 target/device
-# ============================================================
-echo "选中 rtl9617c 目标平台与 TYFZA1 2.5G 设备..."
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    name: PonWrt${{ github.event.inputs.enable_carbon_theme == 'true' && '-Carbon主题' || '' }}${{ github.event.inputs.enable_plugins == 'true' && '-插件' || '' }}${{ (github.event.inputs.enable_docker_kernel == 'true' || github.event.inputs.enable_docker_apps == 'true') && '-docker' || '' }}${{ github.event.inputs.enable_docker_kernel == 'true' && '_kernel' || '' }}${{ github.event.inputs.enable_docker_apps == 'true' && '_apps' || '' }}
+    permissions:
+      actions: write
+      contents: write
 
-# 确保 .config 存在，避免后续 sed/grep 因文件缺失报错
-[ -f .config ] || touch .config
+    steps:
+    - name: Checkout
+      uses: actions/checkout@main
+      with:
+        fetch-depth: 0
 
-# 先关闭所有已选中的 DEVICE，避免 pt1500_h10 等残留 =y 导致 defconfig 回退
-sed -i -E 's/^(CONFIG_TARGET_rtl9617c_DEVICE_[^=]+)=y/# \1 is not set/' .config
+    # 👈 编制说明.txt 语义修正：编译前的要求文档（内容固定，不含编译结果）
+    # 注意：若 main 分支开启保护规则，直接 push 会被拒绝，建议用 PR 方式或给 bot 加 bypass 权限
+    - name: Generate and Commit 编制说明.txt
+      run: |
+        cat > 编制说明.txt << 'EOF'
+        编译要求说明
+        ================================
+        模板: https://github.com/P3TERX/Actions-OpenWrt
+        源仓库: https://github.com/lyq1996/rtl9617c-openwrt
+        目标机型: TYFZA1（Profile: tianyi_tyfza1_2p5g）
+        .config 来源: 由 make defconfig 展开，target/device 由 diy-part2.sh 补齐
 
-# 开启 target 与 multi profile，确保 DEVICE_ 符号被 Kconfig 识别
-set_config CONFIG_TARGET_rtl9617c y
-set_config CONFIG_TARGET_MULTI_PROFILE y
+        编译前可选开关（workflow_dispatch）:
+          - 编译 luci-theme-carbon 主题（默认: 是）
+          - 安装 plugin.txt 插件与主题（默认: 是）
+          - 启用 Docker 内核支持（默认: 是）
+          - 启用 Docker 用户态软件（默认: 否）
+          - 不发布 initramfs-recovery 固件（默认: 是）
+        EOF
+        git config user.name "github-actions[bot]"
+        git config user.email "github-actions[bot]@users.noreply.github.com"
+        git add 编制说明.txt
+        git commit -m "Auto-update 编制说明.txt [skip ci]" || true
+        git push origin HEAD:${{ github.ref_name }} || true
 
-# 唯一选中 tianyi_tyfza1_2p5g（含 PACKAGES 行）
-set_config CONFIG_TARGET_rtl9617c_DEVICE_tianyi_tyfza1_2p5g y
-set_config CONFIG_TARGET_rtl9617c_DEVICE_PACKAGES_tianyi_tyfza1_2p5g ""
+    - name: Initialization environment
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        sudo rm -rf /etc/apt/sources.list.d/* /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        sudo docker image prune --all --force
+        sudo -E apt-get -qq update
 
-# 兜底：若 defconfig 尚未生成对应行，追加到 .config 末尾
-grep -q "^CONFIG_TARGET_rtl9617c=" .config || echo "CONFIG_TARGET_rtl9617c=y" >> .config
-grep -q "^CONFIG_TARGET_rtl9617c_DEVICE_tianyi_tyfza1_2p5g=" .config || echo "CONFIG_TARGET_rtl9617c_DEVICE_tianyi_tyfza1_2p5g=y" >> .config
+        # ============================================================
+        # 添加 LLVM 官方源并安装 clang-18 / lld-18 / llvm-18
+        # 原因：Ubuntu 22.04 默认 clang-14 编译 rtl9617c-pe-offload 固件时崩溃
+        # ============================================================
+        wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+        echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-18 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+        sudo -E apt-get -qq update
+        sudo -E apt-get -qq install -y clang-18 lld-18 llvm-18
 
-# ============================================================
-# 0.1 确保 base-files 被选中 + 使用 apk 包管理器
-#     原因：日志报 cat: staging_dir/.../base-files.version: No such file
-#     源码 package/base-files/Makefile 里 base-files.version 只在
-#     CONFIG_USE_APK 分支写入；若 base-files 未选或 USE_APK 未开，
-#     版本文件不会生成，导致 package/install 阶段报 'base-files=' 错误
-# ============================================================
-echo "确保 base-files 与 CONFIG_USE_APK 已开启..."
-set_config CONFIG_PACKAGE_base-files y
-# set_config CONFIG_JSON_ADD_IMAGE_INFO y
-set_config CONFIG_USE_APK y
-grep -q "^CONFIG_PACKAGE_base-files=" .config || echo "CONFIG_PACKAGE_base-files=y" >> .config
-grep -q "^CONFIG_USE_APK=" .config || echo "CONFIG_USE_APK=y" >> .config
-# 确保生成 profiles.json 元数据
-# set_config CONFIG_JSON_OVERVIEW_IMAGE_INFO y
+        # 让系统默认的 clang / ld.lld / llvm-objcopy 指向 18 版本
+        sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-18 100
+        sudo update-alternatives --install /usr/bin/ld.lld ld.lld /usr/bin/ld.lld-18 100
+        sudo update-alternatives --install /usr/bin/llvm-objcopy llvm-objcopy /usr/bin/llvm-objcopy-18 100
+        # 兜底：直接软链，确保 PATH 中优先取到 18 版本
+        sudo ln -sf /usr/bin/clang-18 /usr/bin/clang
+        sudo ln -sf /usr/bin/ld.lld-18 /usr/bin/ld.lld
+        sudo ln -sf /usr/bin/llvm-objcopy-18 /usr/bin/llvm-objcopy
 
-# 调试输出：make defconfig 之前确认关键配置
-echo "--- 验证 target/device 与 base-files/apk ---"
-grep -E "CONFIG_TARGET_rtl9617c=|CONFIG_TARGET_MULTI_PROFILE=|CONFIG_TARGET_rtl9617c_DEVICE_tianyi_tyfza1_2p5g=|CONFIG_PACKAGE_base-files=|CONFIG_USE_APK=" .config || true
-grep "CONFIG_JSON" .config || true
+        # 安装其余依赖（多行换行显示，已补齐 ponwrt 参考列表）
+        sudo -E apt-get -qq install -y \
+          ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+          build-essential bzip2 ccache cmake cpio curl \
+          device-tree-compiler ecj fastjar flex gawk gettext \
+          gcc-multilib g++-multilib git gnutls-dev gperf haveged \
+          help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
+          libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev \
+          libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+          libtool libyaml-dev libz-dev lrzsz mkisofs msmtp nano \
+          ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip \
+          python3-ply python3-docutils python3-pyelftools qemu-utils re2c \
+          rsync scons squashfs-tools subversion swig texinfo uglifyjs \
+          upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
 
-# ============================================================
-# 已按"编译说明"移除以下段落：
-#   - 原第 3 段：an7581 机型白名单（目标改为 rtl9617c TYFZA1）
-#   - 原第 4 段：luci-app-airoha-npu / luci-app-traffic / vnstat2 选中
-#   - 原第 5 段：自定义 APK 集成（files/etc/apk/custom-packages 与 uci-defaults 脚本）
-#   - 原第 6 段：iStore 商店
-#   - 原第 10 段：U盘驱动 + Samba4
-# ============================================================
+        # 安装 Rust 工具链并添加 aarch64 musl 目标
+        # 解决 rtl9617c-pon-control 编译时 can't find crate for `core` 的问题
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+        source "$HOME/.cargo/env"
+        rustup target add aarch64-unknown-linux-musl
 
-# ============================================================
-# 7. 启用 plugin.txt 中的插件与主题（云编译时可选，默认启用）
-#    分三类："luci插件：" / "插件：" / "主题："
-# ============================================================
-if [ "${PLUGINS_ENABLED:-true}" = "true" ]; then
-    echo "插件与主题支持已启用，开始配置..."
-    if [ -f "$GITHUB_WORKSPACE/plugin.txt" ]; then
-        current_section=""
-        while IFS= read -r line || [ -n "$line" ]; do
-            line=$(echo "$line" | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-            [ -z "$line" ] && continue
-            if [[ "$line" == *"luci插件："* ]]; then
-                current_section="luci"
-                continue
-            elif [[ "$line" == *"插件："* ]]; then
-                current_section="pkg"
-                continue
-            elif [[ "$line" == *"主题："* ]]; then
-                current_section="theme"
-                continue
-            fi
-            if [[ "$line" == "#"* ]]; then
-                continue
-            fi
-            pkg_name="$line"
-            if [ "$current_section" = "theme" ]; then
-                if [ "$pkg_name" = "Argon" ]; then pkg_name="luci-theme-argon"; fi
-                if [ "$pkg_name" = "Bootstrap" ]; then pkg_name="luci-theme-bootstrap"; fi
-                if [ "$pkg_name" = "Carbon" ]; then pkg_name="luci-theme-carbon"; fi
-                echo "选中主题: $pkg_name"
-                set_config "CONFIG_PACKAGE_${pkg_name}" y
-            elif [ "$current_section" = "luci" ]; then
-                if [[ "$pkg_name" != luci-app-* ]]; then
-                    echo "选中LuCI插件: luci-app-${pkg_name}"
-                    set_config "CONFIG_PACKAGE_luci-app-${pkg_name}" y
-                    set_config "CONFIG_PACKAGE_${pkg_name}" y
-                else
-                    echo "选中LuCI插件: $pkg_name"
-                    set_config "CONFIG_PACKAGE_${pkg_name}" y
-                fi
-            elif [ "$current_section" = "pkg" ]; then
-                echo "选中插件: $pkg_name"
-                set_config "CONFIG_PACKAGE_${pkg_name}" y
-            fi
-        done < "$GITHUB_WORKSPACE/plugin.txt"
-        echo "插件与主题配置完成。"
-    else
-        echo "未找到 plugin.txt，跳过第 7 段。"
-    fi
-else
-    echo "插件与主题支持未启用（PLUGINS_ENABLED=${PLUGINS_ENABLED:-true}），跳过第 7 段。"
-fi
+        sudo -E apt-get -qq autoremove --purge
+        sudo -E apt-get -qq clean
+        sudo timedatectl set-timezone "$TZ"
+        sudo mkdir -p /workdir
+        sudo chown $USER:$GROUPS /workdir
 
-# ============================================================
-# 8. 启用 Docker 内核支持（云编译时可选，默认启用）
-# ============================================================
-if [ "${DOCKER_KERNEL_ENABLED:-true}" = "true" ]; then
-    echo "Docker 内核支持已启用，开始配置..."
-    set_config CONFIG_KERNEL_CGROUPS           y
-    set_config CONFIG_KERNEL_NAMESPACES        y
-    set_config CONFIG_KERNEL_CGROUP_DEVICE     y
-    set_config CONFIG_KERNEL_MEMCG             y
-    set_config CONFIG_KERNEL_CGROUP_FREEZER    y
-    set_config CONFIG_KERNEL_CGROUP_PIDS       y
-    set_config CONFIG_KERNEL_VETH              y
-    set_config CONFIG_KERNEL_BRIDGE            y
-    set_config CONFIG_KERNEL_OVERLAY_FS        y
-    set_config CONFIG_KERNEL_IPVLAN            y
+    - name: Clone source code
+      working-directory: /workdir
+      run: |
+        df -hT $PWD
+        git clone $REPO_URL -b $REPO_BRANCH ponwrt
+        ln -sf /workdir/ponwrt $GITHUB_WORKSPACE/ponwrt
+        cd ponwrt && git config --global --add safe.directory /workdir/ponwrt
 
-    for kmod in \
-        kmod-veth \
-        kmod-ipt-nat \
-        kmod-ipt-nat6 \
-        kmod-ipt-physdev \
-        kmod-ipt-extra \
-        kmod-nf-ipvs \
-        kmod-br-netfilter \
-        kmod-nft-compat \
-        kmod-dm \
-        kmod-fs-ext4 \
-        kmod-fs-btrfs \
-        kmod-ipvlan \
-    ; do
-        set_config "CONFIG_PACKAGE_${kmod}" y
-    done
-    echo "Docker 内核支持配置完成。"
-else
-    echo "Docker 内核支持未启用（DOCKER_KERNEL_ENABLED=${DOCKER_KERNEL_ENABLED:-true}），跳过第 8 段。"
-fi
+    - name: Load custom feeds
+      run: |
+        [ -e $FEEDS_CONF ] && mv $FEEDS_CONF ponwrt/feeds.conf.default
+        chmod +x $DIY_P1_SH
+        cd ponwrt
+        $GITHUB_WORKSPACE/$DIY_P1_SH
 
-# ============================================================
-# 9. 启用 Docker 用户态软件（云编译时可选，默认关闭）
-# ============================================================
-if [ "${DOCKER_APPS_ENABLED:-false}" = "true" ]; then
-    echo "Docker 用户态软件已启用，开始配置..."
-    for pkg in \
-        docker \
-        dockerd \
-        docker-compose \
-        luci-app-dockerman \
-        luci-i18n-dockerman-zh-cn \
-    ; do
-        set_config "CONFIG_PACKAGE_${pkg}" y
-    done
-    echo "Docker 用户态软件配置完成。"
-else
-    echo "Docker 用户态软件未启用（DOCKER_APPS_ENABLED=${DOCKER_APPS_ENABLED:-false}），跳过第 9 段。"
-fi
+    - name: Update feeds
+      run: |
+        cd ponwrt
+        ./scripts/feeds clean
+        ./scripts/feeds update -a
+        ./scripts/feeds install -a
 
-# ============================================================
-# 11. 启用 luci-theme-carbon 主题（云编译时可选，默认启用）
-#     是否执行由 workflow_dispatch 的 enable_carbon_theme 开关控制
-#     对应环境变量：CARBON_THEME_ENABLED = true / false
-# ============================================================
-if [ "${CARBON_THEME_ENABLED:-true}" = "true" ]; then
-    echo "luci-theme-carbon 主题已启用，开始配置..."
-    set_config CONFIG_PACKAGE_luci-theme-carbon y
-    echo "luci-theme-carbon 配置完成。"
-else
-    echo "luci-theme-carbon 未启用（CARBON_THEME_ENABLED=${CARBON_THEME_ENABLED:-true}），跳过第 11 段。"
-fi
+    - name: Load custom configuration
+      run: |
+        [ -e files ] && mv files ponwrt/files
+        [ -e plugin.txt ] && cp plugin.txt ponwrt/plugin.txt
+        # 方案 A：CONFIG_FILE 为空时不覆盖 .config，由 defconfig + diy-part2.sh 补齐
+        if [ -n "$CONFIG_FILE" ] && [ -f "ponwrt/$CONFIG_FILE" ]; then
+          cp "ponwrt/$CONFIG_FILE" ponwrt/.config
+        else
+          echo "CONFIG_FILE 未设置或不存在，跳过复制 .config"
+        fi
+        chmod +x $DIY_P2_SH
+        cd ponwrt
+        $GITHUB_WORKSPACE/$DIY_P2_SH
 
-echo "diy-part2.sh done: 已选中 rtl9617c / tianyi_tyfza1_2p5g；已确保 base-files 与 CONFIG_USE_APK；plugin.txt 插件/主题、Docker 内核/用户态软件、Carbon 主题按开关配置。"
+        # 动态拼接固件前缀，根据 Docker 选项详细区分
+        PREFIX="PonWrt_TYFZA1-ubi"
+        if [ "${DOCKER_KERNEL_ENABLED:-false}" = "true" ] && [ "${DOCKER_APPS_ENABLED:-false}" = "true" ]; then
+          PREFIX="${PREFIX}_docker"
+        elif [ "${DOCKER_KERNEL_ENABLED:-false}" = "true" ]; then
+          PREFIX="${PREFIX}_docker_kmod"
+        elif [ "${DOCKER_APPS_ENABLED:-false}" = "true" ]; then
+          PREFIX="${PREFIX}_docker_apps"
+        fi
+        echo "FIRMWARE_PREFIX=${PREFIX}" >> $GITHUB_ENV
+
+    - name: Download package
+      id: package
+      run: |
+        cd ponwrt
+        make defconfig
+        ./scripts/config --disable JSON_OVERVIEW_IMAGE_INFO
+        make download -j$(nproc)
+        find dl -size -1024c -exec ls -l {} \;
+        find dl -size -1024c -exec rm -f {} \;
+
+    - name: Compile the firmware
+      id: compile
+      run: |
+        cd ponwrt
+        echo -e "$(nproc) thread compile"
+        make -j$(nproc) || make -j1 || make -j1 V=s
+        echo "status=success" >> $GITHUB_OUTPUT
+        grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
+        [ -s DEVICE_NAME ] && echo "DEVICE_NAME=_$(paste -sd '_' DEVICE_NAME)" >> $GITHUB_ENV
+        echo "FILE_DATE=_$(date +"%Y%m%d%H%M")" >> $GITHUB_ENV
+
+    - name: Check space usage
+      if: (!cancelled())
+      run: df -hT
+
+    - name: Upload bin directory
+      uses: actions/upload-artifact@main
+      if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
+      with:
+        name: PonWrt_bin${{ env.FILE_DATE }}
+        path: ponwrt/bin
+
+    - name: Organize files
+      id: organize
+      if: env.UPLOAD_FIRMWARE == 'true' && !cancelled()
+      run: |
+        RELEASE_DIR="/tmp/firmware-release"
+        mkdir -p "$RELEASE_DIR"
+
+        if [ "${DISABLE_RECOVERY:-true}" = "true" ]; then
+          find /workdir/ponwrt/bin/targets -type f \( -name "*.itb" -o -name "*.bin" -o -name "*.manifest" -o -name "*.buildinfo" \) ! -name "*recovery*" ! -name "*initramfs*" -exec cp {} "$RELEASE_DIR/" \;
+        else
+          find /workdir/ponwrt/bin/targets -type f \( -name "*.itb" -o -name "*.bin" -o -name "*.manifest" -o -name "*.buildinfo" \) -exec cp {} "$RELEASE_DIR/" \;
+        fi
+
+        echo "=== Files collected for release ==="
+        ls -lh "$RELEASE_DIR/"
+
+        if [ -z "$(ls -A "$RELEASE_DIR")" ]; then
+          echo "错误：没有收集到任何固件文件，请检查编译是否成功。"
+          exit 1
+        fi
+
+        echo "FIRMWARE=$RELEASE_DIR" >> $GITHUB_ENV
+        echo "status=success" >> $GITHUB_OUTPUT
+
+    - name: Upload firmware directory
+      uses: actions/upload-artifact@main
+      if: steps.organize.outputs.status == 'success' && !cancelled()
+      with:
+        name: ${{ env.FIRMWARE_PREFIX }}${{ env.FILE_DATE }}
+        path: ${{ env.FIRMWARE }}
+
+    - name: Generate release tag
+      id: tag
+      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
+      run: |
+        echo "release_tag=$(date +"%Y.%m.%d-%H%M")" >> $GITHUB_OUTPUT
+        touch release.txt
+        echo "## 编译选项" > release.txt
+        echo "- **Carbon 主题**: $([ "${CARBON_THEME_ENABLED:-true}" = "true" ] && echo "✅ 已勾选" || echo "❌ 未勾选")" >> release.txt
+        echo "- **插件与主题**: $([ "${PLUGINS_ENABLED:-true}" = "true" ] && echo "✅ 已勾选" || echo "❌ 未勾选")" >> release.txt
+        echo "- **Docker 内核支持**: $([ "${DOCKER_KERNEL_ENABLED:-true}" = "true" ] && echo "✅ 已勾选" || echo "❌ 未勾选")" >> release.txt
+        echo "- **Docker 用户态软件**: $([ "${DOCKER_APPS_ENABLED:-false}" = "true" ] && echo "✅ 已勾选" || echo "❌ 未勾选")" >> release.txt
+        echo "status=success" >> $GITHUB_OUTPUT
+
+    - name: Upload firmware to release
+      uses: softprops/action-gh-release@v2
+      if: steps.tag.outputs.status == 'success' && !cancelled()
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        tag_name: ${{ steps.tag.outputs.release_tag }}
+        body_path: release.txt
+        files: /tmp/firmware-release/*
+
+    - name: Cleanup Workflow Runs
+      if: always()
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        echo "=== 正在清理 Actions 运行记录 ==="
+        echo "--- 优先清理 cancelled/failure 记录 ---"
+        gh api repos/${{ github.repository }}/actions/runs --paginate | jq -r '
+          .workflow_runs
+          | map(select(.conclusion == "cancelled" or .conclusion == "failure"))
+          | sort_by(.created_at) | reverse
+          | .[2:][] | .id
+        ' | while read -r id; do
+          if [ -n "$id" ]; then
+            echo "强制删除已取消/失败记录: $id"
+            gh run delete "$id" || true
+          fi
+        done
+
+        echo "=== 正在清理正常运行记录 (保留最新 ${{ env.KEEP_WORKFLOW_RUNS }} 个且 ${{ env.KEEP_DAYS }} 天内) ==="
+        CUTOFF_TS=$(date -u -d "${{ env.KEEP_DAYS }} days ago" +%s)
+        gh api repos/${{ github.repository }}/actions/runs --paginate | jq -r --argjson cutoff_ts "$CUTOFF_TS" '
+          .workflow_runs
+          | map(select(.conclusion != "cancelled" and .conclusion != "failure"))
+          | sort_by(.created_at) | reverse
+          | .[ ${{ env.KEEP_WORKFLOW_RUNS }}: ][]
+          | select( ( .created_at | fromdateiso8601 ) < $cutoff_ts )
+          | .id
+        ' | while read -r id; do
+          if [ -n "$id" ]; then
+            echo "强制删除运行记录: $id"
+            gh run delete "$id" || true
+          fi
+        done
+
+    - name: Cleanup old Releases and Drafts
+      if: env.UPLOAD_RELEASE == 'true' && !cancelled()
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        echo "=== 正在清理所有草稿 ==="
+        gh release list --draft --limit 100 --json tagName --jq '.[].tagName' | while read -r tag; do
+          if [ -n "$tag" ]; then
+            echo "删除草稿: $tag"
+            gh release delete "$tag" --yes --cleanup-tag || true
+          fi
+        done
+
+        echo "=== 正在清理旧版本 (保留最新 ${{ env.KEEP_RELEASES }} 个且 ${{ env.KEEP_DAYS }} 天内) ==="
+        CUTOFF_TS=$(date -u -d "${{ env.KEEP_DAYS }} days ago" +%s)
+        gh release list --exclude-drafts --limit 100 --json tagName,createdAt --jq "
+          (sort_by(.createdAt) | reverse) as \$sorted |
+          \$sorted[ ${{ env.KEEP_RELEASES }}: ] |
+          map(select( ( .createdAt | fromdateiso8601 ) < $CUTOFF_TS )) |
+          .[].tagName
+        " | while read -r tag; do
+          if [ -n "$tag" ]; then
+            echo "删除旧版本: $tag"
+            gh release delete "$tag" --yes --cleanup-tag || true
+          fi
+        done
