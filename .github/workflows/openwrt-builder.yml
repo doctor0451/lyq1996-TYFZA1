@@ -229,6 +229,13 @@ jobs:
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
 
+    - name: Upload .config
+      uses: actions/upload-artifact@main
+      if: always()
+      with:
+        name: config-file
+        path: ponwrt/.config
+        
     - name: Compile the firmware
       id: compile
       run: |
