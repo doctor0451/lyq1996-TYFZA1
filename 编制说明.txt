@@ -1,7 +1,7 @@
 编译要求说明
 ================================
 模板: https://github.com/P3TERX/Actions-OpenWrt
-源仓库: https://github.com/lyq1996/rtl9617c-openwrt
+源仓库: https://github.com/crysister/rtl9617c-immortalwrt
 目标机型: TYFZA1（Profile: tianyi_tyfza1_2p5g）
 .config 来源: 由 make defconfig 展开，target/device 由 workflow 步骤切换
 
