@@ -3,7 +3,7 @@
 模板: https://github.com/P3TERX/Actions-OpenWrt
 源仓库: https://github.com/lyq1996/rtl9617c-openwrt
 目标机型: TYFZA1（Profile: tianyi_tyfza1_2p5g）
-.config 来源: 由 make defconfig 展开，target/device 由 diy-part2.sh 补齐
+.config 来源: 由 make defconfig 展开，target/device 由 workflow 步骤切换
 
 编译前可选开关（workflow_dispatch）:
   - 编译 luci-theme-carbon 主题（默认: 是）
