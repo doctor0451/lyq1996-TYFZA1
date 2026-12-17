@@ -43,8 +43,8 @@ on:
         type: boolean
 
 env:
-  REPO_URL: https://github.com/lyq1996/rtl9617c-openwrt.git
-  REPO_BRANCH: refactor
+  REPO_URL: https://github.com/crysister/rtl9617c-immortalwrt.git
+  REPO_BRANCH: master
   FEEDS_CONF: feeds.conf.default
   CONFIG_FILE: ""
   DIY_P1_SH: diy-part1.sh
@@ -66,7 +66,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-22.04
-    name: PonWrt${{ github.event.inputs.enable_carbon_theme == 'true' && '-Carbon主题' || '' }}${{ github.event.inputs.enable_plugins == 'true' && '-插件' || '' }}${{ (github.event.inputs.enable_docker_kernel == 'true' || github.event.inputs.enable_docker_apps == 'true') && '-docker' || '' }}${{ github.event.inputs.enable_docker_kernel == 'true' && '_kernel' || '' }}${{ github.event.inputs.enable_docker_apps == 'true' && '_apps' || '' }}
+    name: ImmortalWrt${{ github.event.inputs.enable_carbon_theme == 'true' && '-Carbon主题' || '' }}${{ github.event.inputs.enable_plugins == 'true' && '-插件' || '' }}${{ (github.event.inputs.enable_docker_kernel == 'true' || github.event.inputs.enable_docker_apps == 'true') && '-docker' || '' }}${{ github.event.inputs.enable_docker_kernel == 'true' && '_kernel' || '' }}${{ github.event.inputs.enable_docker_apps == 'true' && '_apps' || '' }}
     permissions:
       actions: write
       contents: write
@@ -85,7 +85,7 @@ jobs:
         编译要求说明
         ================================
         模板: https://github.com/P3TERX/Actions-OpenWrt
-        源仓库: https://github.com/lyq1996/rtl9617c-openwrt
+        源仓库: https://github.com/crysister/rtl9617c-immortalwrt
         目标机型: TYFZA1（Profile: tianyi_tyfza1_2p5g）
         .config 来源: 由 make defconfig 展开，target/device 由 workflow 步骤切换
 
@@ -176,6 +176,10 @@ jobs:
         ./scripts/feeds clean
         ./scripts/feeds update -a
         ./scripts/feeds install -a
+        # 可选：LuCI 首页展示 SoC 温度与 TRNG 熵源
+        if [ -x feeds/rtl9617c/apply-luci-patches.sh ]; then
+          ./feeds/rtl9617c/apply-luci-patches.sh
+        fi
 
     - name: Load custom configuration
       run: |
@@ -191,7 +195,7 @@ jobs:
         $GITHUB_WORKSPACE/$DIY_P2_SH
 
         # 动态拼接固件前缀，根据 Docker 选项详细区分
-        PREFIX="PonWrt_TYFZA1-ubi"
+        PREFIX="ImmortalWrt_TYFZA1-ubi"
         if [ "${DOCKER_KERNEL_ENABLED:-false}" = "true" ] && [ "${DOCKER_APPS_ENABLED:-false}" = "true" ]; then
           PREFIX="${PREFIX}_docker"
         elif [ "${DOCKER_KERNEL_ENABLED:-false}" = "true" ]; then
@@ -206,7 +210,7 @@ jobs:
       run: |
         cd ponwrt
 
-        # 1. 先让 OpenWrt Kconfig 展开出默认 .config
+        # 1. 先让 OpenWrt/ImmortalWrt Kconfig 展开出默认 .config
         make defconfig </dev/null || true
 
         # 2. 精确切换到 rtl9617c / generic / tianyi_tyfza1_2p5g
@@ -216,7 +220,7 @@ jobs:
         echo "CONFIG_TARGET_rtl9617c_generic=y" >> .config
         echo "CONFIG_TARGET_rtl9617c_generic_DEVICE_tianyi_tyfza1_2p5g=y" >> .config
 
-        # 3. 再跑一次顶层 defconfig 让 OpenWrt 层收敛
+        # 3. 再跑一次顶层 defconfig 让 Kconfig 层收敛
         make defconfig </dev/null || true
 
         # 4. 断言 target/device 正确锁定
@@ -285,7 +289,7 @@ jobs:
       uses: actions/upload-artifact@main
       if: steps.compile.outputs.status == 'success' && env.UPLOAD_BIN_DIR == 'true'
       with:
-        name: PonWrt_bin${{ env.FILE_DATE }}
+        name: ImmortalWrt_bin${{ env.FILE_DATE }}
         path: ponwrt/bin
 
     - name: Organize files
