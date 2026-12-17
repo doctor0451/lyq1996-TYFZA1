@@ -206,8 +206,8 @@ jobs:
       id: package
       run: |
         cd ponwrt
-        make defconfig
-        ./scripts/config --disable JSON_OVERVIEW_IMAGE_INFO
+        make defconfig || true
+        sed -i '/CONFIG_JSON_OVERVIEW_IMAGE_INFO/d' .config
         make download -j$(nproc)
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
