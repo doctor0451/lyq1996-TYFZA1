@@ -173,3 +173,13 @@ else
 fi
 
 echo "diy-part2.sh done: 插件/主题、Docker 内核/用户态软件、Carbon 主题按开关配置；target/device 切换交由 workflow 完成。"
+
+# ============================================================
+# 12. 补上内核 syncconfig 询问的缺失符号
+#     Realtek RTD129x RTC (RTC_DRV_RTD119X) 在 CI 非交互环境下
+#     会被 Kconfig 当作 (NEW) 询问，导致 syncconfig 失败。
+#     写入 rtl9617c 内核配置片段，确保合并后有明确值。
+# ============================================================
+echo "补上内核缺失符号 CONFIG_RTC_DRV_RTD119X..."
+echo "# CONFIG_RTC_DRV_RTD119X is not set" >> target/linux/rtl9617c/config-6.18
+echo "# CONFIG_RTC_DRV_RTD119X is not set" >> target/linux/generic/config-6.18
