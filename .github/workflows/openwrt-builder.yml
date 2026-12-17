@@ -77,6 +77,8 @@ jobs:
       with:
         fetch-depth: 0
 
+    # 👈 编制说明.txt 语义修正：编译前的要求文档（内容固定，不含编译结果）
+    # 注意：若 main 分支开启保护规则，直接 push 会被拒绝，建议用 PR 方式或给 bot 加 bypass 权限
     - name: Generate and Commit 编制说明.txt
       run: |
         cat > 编制说明.txt << 'EOF'
@@ -108,18 +110,25 @@ jobs:
         sudo docker image prune --all --force
         sudo -E apt-get -qq update
 
+        # ============================================================
+        # 添加 LLVM 官方源并安装 clang-18 / lld-18 / llvm-18
+        # 原因：Ubuntu 22.04 默认 clang-14 编译 rtl9617c-pe-offload 固件时崩溃
+        # ============================================================
         wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
         echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/jammy/ llvm-toolchain-jammy-18 main" | sudo tee /etc/apt/sources.list.d/llvm.list
         sudo -E apt-get -qq update
         sudo -E apt-get -qq install -y clang-18 lld-18 llvm-18
 
+        # 让系统默认的 clang / ld.lld / llvm-objcopy 指向 18 版本
         sudo update-alternatives --install /usr/bin/clang clang /usr/bin/clang-18 100
         sudo update-alternatives --install /usr/bin/ld.lld ld.lld /usr/bin/ld.lld-18 100
         sudo update-alternatives --install /usr/bin/llvm-objcopy llvm-objcopy /usr/bin/llvm-objcopy-18 100
+        # 兜底：直接软链，确保 PATH 中优先取到 18 版本
         sudo ln -sf /usr/bin/clang-18 /usr/bin/clang
         sudo ln -sf /usr/bin/ld.lld-18 /usr/bin/ld.lld
         sudo ln -sf /usr/bin/llvm-objcopy-18 /usr/bin/llvm-objcopy
 
+        # 安装其余依赖（多行换行显示，已补齐 ponwrt 参考列表）
         sudo -E apt-get -qq install -y \
           ack antlr3 asciidoc autoconf automake autopoint binutils bison \
           build-essential bzip2 ccache cmake cpio curl \
@@ -134,6 +143,8 @@ jobs:
           rsync scons squashfs-tools subversion swig texinfo uglifyjs \
           upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
 
+        # 安装 Rust 工具链并添加 aarch64 musl 目标
+        # 解决 rtl9617c-pon-control 编译时 can't find crate for `core` 的问题
         curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
         source "$HOME/.cargo/env"
         rustup target add aarch64-unknown-linux-musl
@@ -179,6 +190,7 @@ jobs:
         cd ponwrt
         $GITHUB_WORKSPACE/$DIY_P2_SH
 
+        # 动态拼接固件前缀，根据 Docker 选项详细区分
         PREFIX="PonWrt_TYFZA1-ubi"
         if [ "${DOCKER_KERNEL_ENABLED:-false}" = "true" ] && [ "${DOCKER_APPS_ENABLED:-false}" = "true" ]; then
           PREFIX="${PREFIX}_docker"
@@ -201,18 +213,18 @@ jobs:
         echo "CONFIG_TARGET_rtl9617c=y" >> .config
         echo "CONFIG_TARGET_rtl9617c_DEVICE_tianyi_tyfza1_2p5g=y" >> .config
 
-        # 3. 非交互式收敛内核配置：处理可能出现的内核 (NEW) 选项，避免 syncconfig 报错
-        make target/linux/olddefconfig </dev/null || true
-
-        # 4. 再跑一次顶层 defconfig 让 OpenWrt 层收敛
+        # 3. 再跑一次顶层 defconfig 让 OpenWrt 层收敛
         make defconfig </dev/null || true
 
-        # 5. 断言 target 正确
+        # 4. 断言 target 正确
         grep -q "^CONFIG_TARGET_rtl9617c=y" .config || { echo "ERROR: target 未锁定为 rtl9617c"; grep -E "^CONFIG_TARGET" .config || true; exit 1; }
         grep -E "^CONFIG_TARGET" .config || true
 
-        # 6. 禁用 profiles.json 汇总，避免空 json_info_files 导致报错
+        # 5. 禁用 profiles.json 汇总，避免空 json_info_files 导致报错
         sed -i '/CONFIG_JSON_OVERVIEW_IMAGE_INFO/d' .config
+
+        # 6. 补上内核 syncconfig 可能询问的 (NEW) 符号，防止非交互环境报错
+        grep -q "^CONFIG_RTC_DRV_RTD119X=" .config || echo "# CONFIG_RTC_DRV_RTD119X is not set" >> .config
 
         # 7. 下载源码包
         make download -j$(nproc)
@@ -232,6 +244,14 @@ jobs:
       run: |
         cd ponwrt
         echo -e "$(nproc) thread compile"
+
+        # 先在内核源码目录下非交互式收敛配置，处理内核 Kconfig 的 (NEW) 选项
+        KERNEL_DIR=$(find /workdir/ponwrt/build_dir -maxdepth 3 -type d -name "linux-6.18.*" | head -1)
+        if [ -n "$KERNEL_DIR" ]; then
+          echo "在内核目录执行 olddefconfig: $KERNEL_DIR"
+          make -C "$KERNEL_DIR" ARCH=arm64 CROSS_COMPILE=aarch64-openwrt-linux-musl- olddefconfig </dev/null || true
+        fi
+
         make -j$(nproc) || make -j1 || make -j1 V=s
         echo "status=success" >> $GITHUB_OUTPUT
         grep '^CONFIG_TARGET.*DEVICE.*=y' .config | sed -r 's/.*DEVICE_(.*)=y/\1/' > DEVICE_NAME
