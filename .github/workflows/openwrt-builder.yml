@@ -193,24 +193,28 @@ jobs:
       id: package
       run: |
         cd ponwrt
-        # 1. 先让 Kconfig 完整展开出默认 .config（可能是 mediatek，但结构完整）
+        # 1. 先让 OpenWrt Kconfig 完整展开出默认 .config
         make defconfig </dev/null || true
 
-        # 2. 切换到 rtl9617c / tianyi_tyfza1_2p5g
-        sed -i -E '/^CONFIG_TARGET_(mediatek|rtl9617c|ramips|ath79|x86|bcm27xx|bcm53xx|ipq40xx|ipq806x|layerscape|malta|mediatek|mpc85xx|mvebu|mxs|octeon|octeontx|omap|oxnas|pistachio|qualcommax|qoriq|ramips|realtek|rockchip|sifiveu|sunxi|tegra|uml|x86|zynq)/d' .config
+        # 2. 清理所有已选中的 target 并切换到 rtl9617c / tianyi_tyfza1_2p5g
+        sed -i -E '/^CONFIG_TARGET_/d' .config
         echo "CONFIG_TARGET_rtl9617c=y" >> .config
         echo "CONFIG_TARGET_rtl9617c_DEVICE_tianyi_tyfza1_2p5g=y" >> .config
 
-        # 3. 再让 Kconfig 收敛一次，确保内核和所有包都指向 rtl9617c
+        # 3. 非交互式收敛内核配置：处理可能出现的内核 (NEW) 选项，避免 syncconfig 报错
+        make target/linux/olddefconfig </dev/null || true
+
+        # 4. 再跑一次顶层 defconfig 让 OpenWrt 层收敛
         make defconfig </dev/null || true
 
-        # 4. 断言 target 正确
+        # 5. 断言 target 正确
         grep -q "^CONFIG_TARGET_rtl9617c=y" .config || { echo "ERROR: target 未锁定为 rtl9617c"; grep -E "^CONFIG_TARGET" .config || true; exit 1; }
         grep -E "^CONFIG_TARGET" .config || true
 
-        # 5. 禁用 profiles.json 汇总，避免空 json_info_files 导致报错
+        # 6. 禁用 profiles.json 汇总，避免空 json_info_files 导致报错
         sed -i '/CONFIG_JSON_OVERVIEW_IMAGE_INFO/d' .config
 
+        # 7. 下载源码包
         make download -j$(nproc)
         find dl -size -1024c -exec ls -l {} \;
         find dl -size -1024c -exec rm -f {} \;
